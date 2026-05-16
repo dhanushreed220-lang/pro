@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Reports — ProManage</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="../css/main.css"/>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content">
+    <header class="topbar" id="topbar"></header>
+    <main class="page-content" id="pageContent"></main>
+  </div>
+</div>
+<script src="../js/db.js"></script>
+<script src="../js/app.js"></script>
+<script>
+const user = App.requireAuth();
+if (user) {
+  App.renderSidebar('reports');
+  App.renderTopbar('Reports & Analytics', 'Home / Reports');
+  renderReports();
+}
+
+function renderReports() {
+  const projects = DB.getProjects();
+  const tasks = DB.getTasks();
+  const users = DB.getUsers();
+  const timeLogs = DB.getTimeLogs();
+
+  const totalHours = timeLogs.reduce((s,l)=>s+l.hours,0);
+  const completedProj = projects.filter(p=>p.status==='completed'||p.progress===100).length;
+  const totalBudget = projects.reduce((s,p)=>s+(p.budget||0),0);
+  const totalSpent = projects.reduce((s,p)=>s+(p.spent||0),0);
+
+  document.getElementById('pageContent').innerHTML = `
+    <div class="stats-grid" style="margin-bottom:24px">
+      <div class="stat-card green">
+        <div class="stat-icon">📁</div>
+        <div class="stat-value">${projects.length}</div>
+        <div class="stat-label">Total Projects</div>
+        <div class="stat-change up">${completedProj} completed</div>
+      </div>
+      <div class="stat-card blue">
+        <div class="stat-icon">✅</div>
+        <div class="stat-value">${tasks.filter(t=>t.status==='done').length}</div>
+        <div class="stat-label">Tasks Completed</div>
+        <div class="stat-change up">/ ${tasks.length} total</div>
+      </div>
+      <div class="stat-card orange">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">${totalHours}h</div>
+        <div class="stat-label">Hours Logged</div>
+        <div class="stat-change up">All employees</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-icon">💰</div>
+        <div class="stat-value">$${Math.round(totalSpent/1000)}k</div>
+        <div class="stat-label">Budget Spent</div>
+        <div class="stat-change ${totalSpent>totalBudget*0.9?'down':'up'}">/ $${Math.round(totalBudget/1000)}k total</div>
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:20px">
+      <!-- Project Status Chart -->
+      <div class="card">
+        <div class="card-header"><span class="card-title">📊 Project Status Overview</span></div>
+        <div class="card-body">
+          <canvas id="statusChart" height="220"></canvas>
+        </div>
+      </div>
+      <!-- Task Completion Chart -->
+      <div class="card">
+        <div class="card-header"><span class="card-title">✅ Task Breakdown</span></div>
+        <div class="card-body">
+          <canvas id="taskChart" height="220"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-2" style="margin-bottom:20px">
+      <!-- Hours by Employee -->
+      <div class="card">
+        <div class="card-header"><span class="card-title">⏱️ Hours by Employee</span></div>
+        <div class="card-body">
+          <canvas id="hoursChart" height="220"></canvas>
+        </div>
+      </div>
+      <!-- Budget Usage -->
+      <div class="card">
+        <div class="card-header"><span class="card-title">💰 Budget vs Spent</span></div>
+        <div class="card-body">
+          <canvas id="budgetChart" height="220"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Priority Distribution -->
+    <div class="grid-2" style="margin-bottom:20px">
+      <div class="card">
+        <div class="card-header"><span class="card-title">🎯 Task Priority Distribution</span></div>
+        <div class="card-body">
+          <canvas id="priorityChart" height="200"></canvas>
+        </div>
+      </div>
+
+      <!-- Employee Productivity Table -->
+      <div class="card">
+        <div class="card-header"><span class="card-title">👥 Employee Productivity</span></div>
+        <div class="card-body" style="padding:0">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Employee</th><th>Tasks Done</th><th>Hours</th><th>Efficiency</th></tr></thead>
+              <tbody>
+                ${users.filter(u=>u.role==='employee').map(u=>{
+                  const uTasks=tasks.filter(t=>t.assigneeId===u.id);
+                  const uHours=timeLogs.filter(l=>l.userId===u.id).reduce((s,l)=>s+l.hours,0);
+                  const done=uTasks.filter(t=>t.status==='done').length;
+                  const eff=uTasks.length>0?Math.round((done/uTasks.length)*100):0;
+                  return `<tr>
+                    <td><div style="display:flex;align-items:center;gap:8px">
+                      <div class="avatar avatar-sm" style="${getAvatarStyle(u.name)}">${getInitials(u.name)}</div>
+                      <span style="font-size:13px;font-weight:500">${u.name}</span>
+                    </div></td>
+                    <td><span style="font-family:Syne,sans-serif;font-weight:700">${done}/${uTasks.length}</span></td>
+                    <td><span style="font-family:Syne,sans-serif;font-weight:700">${uHours}h</span></td>
+                    <td>
+                      <div style="display:flex;align-items:center;gap:8px">
+                        <div class="progress-bar" style="width:80px"><div class="progress-fill" style="width:${eff}%"></div></div>
+                        <span style="font-size:12px;font-weight:600">${eff}%</span>
+                      </div>
+                    </td>
+                  </tr>`;}).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Project Detail Table -->
+    <div class="card">
+      <div class="card-header">
+        <span class="card-title">📋 Project Performance</span>
+        <button class="btn btn-sm btn-ghost" onclick="exportCSV()">⬇️ Export CSV</button>
+      </div>
+      <div class="card-body" style="padding:0">
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Project</th><th>Manager</th><th>Status</th><th>Progress</th><th>Budget</th><th>Spent</th><th>Tasks</th><th>Hours</th></tr></thead>
+            <tbody>
+              ${projects.map(p=>{
+                const mgr=users.find(u=>u.id===p.managerId);
+                const pTasks=tasks.filter(t=>t.projectId===p.id);
+                const pHours=timeLogs.filter(l=>l.projectId===p.id).reduce((s,l)=>s+l.hours,0);
+                const budgetPct=p.budget?Math.round((p.spent/p.budget)*100):0;
+                return `<tr>
+                  <td><div style="font-size:13px;font-weight:600">${p.title}</div></td>
+                  <td><span style="font-size:12px">${mgr?.name||'—'}</span></td>
+                  <td>${App.statusBadge(p.status)}</td>
+                  <td>
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <div class="progress-bar" style="width:70px"><div class="progress-fill ${p.progress>66?'':'blue'}" style="width:${p.progress}%"></div></div>
+                      <span style="font-size:12px;font-weight:600">${p.progress}%</span>
+                    </div>
+                  </td>
+                  <td><span style="font-size:12px">$${(p.budget||0).toLocaleString()}</span></td>
+                  <td><span style="font-size:12px;color:${budgetPct>90?'#ef4444':'inherit'}">$${(p.spent||0).toLocaleString()}</span></td>
+                  <td><span style="font-size:12px">${pTasks.filter(t=>t.status==='done').length}/${pTasks.length}</span></td>
+                  <td><span style="font-family:Syne,sans-serif;font-weight:700;font-size:12px">${pHours}h</span></td>
+                </tr>`;}).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  `;
+
+  // Draw charts after DOM is ready
+  setTimeout(()=>drawCharts(projects, tasks, users, timeLogs), 100);
+}
+
+function drawCharts(projects, tasks, users, timeLogs) {
+  const chartDefaults = {
+    plugins: { legend: { labels: { font: { family: 'DM Sans', size: 12 }, color: '#666' } } },
+    responsive: true, maintainAspectRatio: false
+  };
+
+  // Project Status Doughnut
+  const statusCounts = {
+    'in-progress': projects.filter(p=>p.status==='in-progress').length,
+    'completed': projects.filter(p=>p.status==='completed'||p.progress===100).length,
+    'pending': projects.filter(p=>p.status==='pending').length,
+    'on-hold': projects.filter(p=>p.status==='on-hold').length,
+  };
+  new Chart(document.getElementById('statusChart'), {
+    type: 'doughnut',
+    data: {
+      labels: ['In Progress','Completed','Pending','On Hold'],
+      datasets: [{ data: Object.values(statusCounts), backgroundColor: ['#3b82f6','#4ade80','#eab308','#f97316'], borderWidth: 0 }]
+    },
+    options: { ...chartDefaults, cutout: '65%' }
+  });
+
+  // Task Breakdown Bar
+  new Chart(document.getElementById('taskChart'), {
+    type: 'bar',
+    data: {
+      labels: ['To Do','In Progress','Done'],
+      datasets: [{
+        label: 'Tasks',
+        data: [tasks.filter(t=>t.status==='todo').length, tasks.filter(t=>t.status==='in-progress').length, tasks.filter(t=>t.status==='done').length],
+        backgroundColor: ['#e2e8f0','#3b82f6','#4ade80'], borderRadius: 8, borderSkipped: false
+      }]
+    },
+    options: { ...chartDefaults, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: '#f0f0f0' } }, x: { grid: { display: false } } } }
+  });
+
+  // Hours by Employee
+  const empHours = users.filter(u=>u.role==='employee').map(u=>({
+    name: u.name.split(' ')[0],
+    hours: timeLogs.filter(l=>l.userId===u.id).reduce((s,l)=>s+l.hours,0)
+  }));
+  new Chart(document.getElementById('hoursChart'), {
+    type: 'bar',
+    data: {
+      labels: empHours.map(e=>e.name),
+      datasets: [{ label: 'Hours', data: empHours.map(e=>e.hours), backgroundColor: '#8b5cf6', borderRadius: 8, borderSkipped: false }]
+    },
+    options: { ...chartDefaults, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, grid: { color: '#f0f0f0' } }, x: { grid: { display: false } } } }
+  });
+
+  // Budget vs Spent
+  const budgetData = projects.slice(0,5).map(p=>({ title: p.title.slice(0,12)+'...', budget: p.budget||0, spent: p.spent||0 }));
+  new Chart(document.getElementById('budgetChart'), {
+    type: 'bar',
+    data: {
+      labels: budgetData.map(d=>d.title),
+      datasets: [
+        { label: 'Budget', data: budgetData.map(d=>d.budget), backgroundColor: '#dbeafe', borderRadius: 6, borderSkipped: false },
+        { label: 'Spent', data: budgetData.map(d=>d.spent), backgroundColor: '#3b82f6', borderRadius: 6, borderSkipped: false }
+      ]
+    },
+    options: { ...chartDefaults, scales: { y: { beginAtZero: true, grid: { color: '#f0f0f0' } }, x: { grid: { display: false } } } }
+  });
+
+  // Priority Distribution
+  new Chart(document.getElementById('priorityChart'), {
+    type: 'doughnut',
+    data: {
+      labels: ['Low','Medium','High','Critical'],
+      datasets: [{ data: [
+        tasks.filter(t=>t.priority==='low').length,
+        tasks.filter(t=>t.priority==='medium').length,
+        tasks.filter(t=>t.priority==='high').length,
+        tasks.filter(t=>t.priority==='critical').length,
+      ], backgroundColor: ['#94a3b8','#3b82f6','#f97316','#ef4444'], borderWidth: 0 }]
+    },
+    options: { ...chartDefaults, cutout: '60%' }
+  });
+}
+
+function exportCSV() {
+  const projects = DB.getProjects();
+  const users = DB.getUsers();
+  const tasks = DB.getTasks();
+  const timeLogs = DB.getTimeLogs();
+
+  let csv = 'Project,Manager,Status,Priority,Progress,Budget,Spent,Tasks Done,Total Tasks,Hours Logged,Due Date\n';
+  projects.forEach(p => {
+    const mgr = users.find(u=>u.id===p.managerId);
+    const pTasks = tasks.filter(t=>t.projectId===p.id);
+    const pHours = timeLogs.filter(l=>l.projectId===p.id).reduce((s,l)=>s+l.hours,0);
+    csv += `"${p.title}","${mgr?.name||'—'}","${p.status}","${p.priority}","${p.progress}%","$${p.budget||0}","$${p.spent||0}","${pTasks.filter(t=>t.status==='done').length}","${pTasks.length}","${pHours}h","${p.dueDate||'—'}"\n`;
+  });
+
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `promanage-report-${new Date().toISOString().split('T')[0]}.csv`;
+  a.click();
+  App.toast('Report exported! 📊','success');
+}
+</script>
+</body>
+</html>

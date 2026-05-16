@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Dashboard — ProManage</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="../css/main.css"/>
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content">
+    <header class="topbar" id="topbar"></header>
+    <main class="page-content" id="pageContent"></main>
+  </div>
+</div>
+<script src="../js/db.js"></script>
+<script src="../js/app.js"></script>
+<script>
+const user = App.requireAuth();
+if (user) {
+  App.renderSidebar('dashboard');
+  App.renderTopbar('Dashboard', 'Home / Dashboard');
+  renderDashboard();
+}
+
+function renderDashboard() {
+  const projects = DB.getProjects();
+  const tasks = DB.getTasks();
+  const users = DB.getUsers();
+  const timeLogs = DB.getTimeLogs();
+  const announcements = DB.getAnnouncements();
+
+  // Filter by role
+  let myProjects = projects;
+  let myTasks = tasks;
+  let myTimeLogs = timeLogs;
+
+  if (user.role === 'manager') {
+    myProjects = projects.filter(p => p.managerId === user.id);
+    myTasks = tasks.filter(t => myProjects.some(p => p.id === t.projectId));
+    myTimeLogs = timeLogs.filter(tl => myProjects.some(p => p.id === tl.projectId));
+  } else if (user.role === 'employee') {
+    myProjects = projects.filter(p => p.members && p.members.includes(user.id));
+    myTasks = tasks.filter(t => t.assigneeId === user.id);
+    myTimeLogs = timeLogs.filter(tl => tl.userId === user.id);
+  }
+
+  const totalHours = myTimeLogs.reduce((s,t) => s+t.hours, 0);
+  const pendingTasks = myTasks.filter(t => t.status !== 'done').length;
+  const doneTasks = myTasks.filter(t => t.status === 'done').length;
+  const activeProjects = myProjects.filter(p => p.status === 'in-progress').length;
+
+  // Recent activity
+  const recentProjects = myProjects.slice(0,4);
+
+  // Stats cards (vary by role)
+  const adminStats = `
+    <div class="stats-grid">
+      <div class="stat-card green">
+        <div class="stat-icon">📁</div>
+        <div class="stat-value">${projects.length}</div>
+        <div class="stat-label">Total Projects</div>
+        <div class="stat-change up">↑ ${projects.filter(p=>p.status==='in-progress').length} active</div>
+      </div>
+      <div class="stat-card blue">
+        <div class="stat-icon">👥</div>
+        <div class="stat-value">${users.filter(u=>u.status==='active').length}</div>
+        <div class="stat-label">Active Employees</div>
+        <div class="stat-change up">↑ ${users.length} total</div>
+      </div>
+      <div class="stat-card orange">
+        <div class="stat-icon">✅</div>
+        <div class="stat-value">${tasks.filter(t=>t.status==='done').length}</div>
+        <div class="stat-label">Tasks Completed</div>
+        <div class="stat-change up">/ ${tasks.length} total</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">${timeLogs.reduce((s,t)=>s+t.hours,0)}h</div>
+        <div class="stat-label">Total Hours Logged</div>
+        <div class="stat-change up">Across all projects</div>
+      </div>
+    </div>`;
+
+  const otherStats = `
+    <div class="stats-grid">
+      <div class="stat-card green">
+        <div class="stat-icon">📁</div>
+        <div class="stat-value">${myProjects.length}</div>
+        <div class="stat-label">My Projects</div>
+        <div class="stat-change up">↑ ${activeProjects} active</div>
+      </div>
+      <div class="stat-card blue">
+        <div class="stat-icon">✅</div>
+        <div class="stat-value">${doneTasks}</div>
+        <div class="stat-label">Tasks Done</div>
+        <div class="stat-change up">/ ${myTasks.length} total</div>
+      </div>
+      <div class="stat-card orange">
+        <div class="stat-icon">⏳</div>
+        <div class="stat-value">${pendingTasks}</div>
+        <div class="stat-label">Pending Tasks</div>
+        <div class="stat-change ${pendingTasks>3?'down':'up'}">${pendingTasks>0?'Needs attention':'All clear!'}</div>
+      </div>
+      <div class="stat-card purple">
+        <div class="stat-icon">⏱️</div>
+        <div class="stat-value">${totalHours}h</div>
+        <div class="stat-label">Hours Logged</div>
+        <div class="stat-change up">This week</div>
+      </div>
+    </div>`;
+
+  const approvalSection = (user.role === 'admin') ? `
+    <div class="card mb-16" style="margin-bottom:16px">
+      <div class="card-header">
+        <span class="card-title">🔔 Pending Approvals</span>
+        <button class="btn btn-sm btn-ghost" onclick="window.location.href='projects.html'">View All</button>
+      </div>
+      <div class="card-body">
+        ${projects.filter(p=>p.approvalStatus==='pending').length===0
+          ? '<div class="empty-state" style="padding:20px"><div class="empty-icon">🎉</div><div class="empty-sub">No pending approvals</div></div>'
+          : projects.filter(p=>p.approvalStatus==='pending').map(p=>`
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--border)">
+              <div>
+                <div style="font-size:13px;font-weight:600">${p.title}</div>
+                <div style="font-size:11px;color:var(--text3)">Budget: $${p.budget.toLocaleString()} · Due: ${App.formatDate(p.dueDate)}</div>
+              </div>
+              <div style="display:flex;gap:8px">
+                <button class="btn btn-sm btn-success" onclick="approveProject('${p.id}')">✓ Approve</button>
+                <button class="btn btn-sm btn-danger" onclick="rejectProject('${p.id}')">✕ Reject</button>
+              </div>
+            </div>`).join('')}
+      </div>
+    </div>` : '';
+
+  const html = `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
+      <div>
+        <h1 style="font-family:Syne,sans-serif;font-size:22px;font-weight:800;color:#1a1a2e">
+          Good ${getGreeting()}, ${user.name.split(' ')[0]}! 👋
+        </h1>
+        <p style="font-size:13px;color:#888;margin-top:2px">${new Date().toLocaleDateString('en-US',{weekday:'long',year:'numeric',month:'long',day:'numeric'})}</p>
+      </div>
+      ${user.role !== 'employee' ? `<button class="btn btn-primary" onclick="window.location.href='projects.html'">+ New Project</button>` : ''}
+    </div>
+
+    ${user.role === 'admin' ? adminStats : otherStats}
+
+    ${approvalSection}
+
+    <div class="grid-21">
+      <!-- Recent Projects -->
+      <div class="card">
+        <div class="card-header">
+          <span class="card-title">📁 Recent Projects</span>
+          <button class="btn btn-sm btn-ghost" onclick="window.location.href='projects.html'">View All</button>
+        </div>
+        <div class="card-body" style="padding-top:12px">
+          ${recentProjects.length === 0 ? '<div class="empty-state"><div class="empty-icon">📭</div><div class="empty-sub">No projects yet</div></div>' :
+            recentProjects.map(p => {
+              const manager = users.find(u=>u.id===p.managerId);
+              return `
+              <div style="padding:12px 0;border-bottom:1px solid var(--border)" onclick="window.location.href='projects.html'" style="cursor:pointer">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:8px">
+                  <div>
+                    <div style="font-size:13px;font-weight:600;color:#1a1a2e">${p.title}</div>
+                    <div style="font-size:11px;color:#888;margin-top:2px">Manager: ${manager?.name||'—'} · Due ${App.formatDate(p.dueDate)}</div>
+                  </div>
+                  ${App.statusBadge(p.status)}
+                </div>
+                <div class="progress-bar">
+                  <div class="progress-fill ${p.progress>66?'':'p.progress>33?'blue':'orange'}" style="width:${p.progress}%"></div>
+                </div>
+                <div style="font-size:11px;color:#888;margin-top:4px">${p.progress}% complete</div>
+              </div>`;
+            }).join('')}
+        </div>
+      </div>
+
+      <!-- Right column -->
+      <div style="display:flex;flex-direction:column;gap:16px">
+        <!-- Task overview -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">✅ Task Overview</span>
+          </div>
+          <div class="card-body">
+            ${[
+              ['To Do', myTasks.filter(t=>t.status==='todo').length, '#aaa'],
+              ['In Progress', myTasks.filter(t=>t.status==='in-progress').length, '#3b82f6'],
+              ['Done', myTasks.filter(t=>t.status==='done').length, '#4ade80'],
+            ].map(([label,count,color]) => `
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f5f5f5">
+                <div style="display:flex;align-items:center;gap:8px">
+                  <div style="width:8px;height:8px;border-radius:50%;background:${color}"></div>
+                  <span style="font-size:13px">${label}</span>
+                </div>
+                <span style="font-family:Syne,sans-serif;font-weight:700;font-size:14px">${count}</span>
+              </div>`).join('')}
+          </div>
+        </div>
+
+        <!-- Announcements -->
+        <div class="card">
+          <div class="card-header">
+            <span class="card-title">📢 Announcements</span>
+          </div>
+          <div class="card-body">
+            ${announcements.slice(0,3).map(a=>`
+              <div style="padding:8px 0;border-bottom:1px solid #f5f5f5">
+                <div style="font-size:13px;font-weight:600;color:#1a1a2e">${a.title}</div>
+                <div style="font-size:12px;color:#888;margin-top:2px">${a.body.slice(0,80)}...</div>
+                <div style="font-size:11px;color:#aaa;margin-top:4px">${App.formatDate(a.date)}</div>
+              </div>`).join('') || '<div style="font-size:13px;color:#aaa;text-align:center;padding:12px">No announcements</div>'}
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Team Activity (admin/manager) -->
+    ${user.role !== 'employee' ? `
+    <div class="card" style="margin-top:16px">
+      <div class="card-header">
+        <span class="card-title">👥 Team Activity</span>
+      </div>
+      <div class="card-body">
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Employee</th><th>Department</th><th>Active Tasks</th><th>Hours Logged</th><th>Status</th>
+            </tr></thead>
+            <tbody>
+              ${users.filter(u=>u.role==='employee').map(u=>{
+                const uTasks = tasks.filter(t=>t.assigneeId===u.id);
+                const uHours = timeLogs.filter(tl=>tl.userId===u.id).reduce((s,t)=>s+t.hours,0);
+                return `<tr>
+                  <td><div style="display:flex;align-items:center;gap:10px">
+                    <div class="avatar avatar-sm" style="${getAvatarStyle(u.name)}">${getInitials(u.name)}</div>
+                    <div><div style="font-size:13px;font-weight:600">${u.name}</div><div style="font-size:11px;color:#888">${u.email}</div></div>
+                  </div></td>
+                  <td><span style="font-size:13px">${u.department}</span></td>
+                  <td><span style="font-family:Syne,sans-serif;font-weight:700">${uTasks.filter(t=>t.status!=='done').length}</span></td>
+                  <td><span style="font-family:Syne,sans-serif;font-weight:700">${uHours}h</span></td>
+                  <td>${App.statusBadge(u.status)}</td>
+                </tr>`;}).join('')}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>` : ''}
+  `;
+
+  document.getElementById('pageContent').innerHTML = html;
+}
+
+function getGreeting() {
+  const h = new Date().getHours();
+  return h < 12 ? 'morning' : h < 17 ? 'afternoon' : 'evening';
+}
+
+function approveProject(id) {
+  const projects = DB.getProjects();
+  const p = projects.find(x=>x.id===id);
+  if (!p) return;
+  p.approvalStatus = 'approved';
+  p.status = 'in-progress';
+  p.approvedBy = user.id;
+  p.approvedAt = new Date().toISOString();
+  DB.saveProjects(projects);
+  DB.addNotification(p.managerId, `✅ Your project "${p.title}" has been approved!`, 'success');
+  App.toast('Project approved!', 'success');
+  renderDashboard();
+  App.renderSidebar('dashboard');
+  App.renderTopbar('Dashboard', 'Home / Dashboard');
+}
+
+function rejectProject(id) {
+  const reason = prompt('Reason for rejection (optional):') || 'Not approved';
+  const projects = DB.getProjects();
+  const p = projects.find(x=>x.id===id);
+  if (!p) return;
+  p.approvalStatus = 'rejected';
+  p.status = 'on-hold';
+  p.approvedBy = user.id;
+  p.approvedAt = new Date().toISOString();
+  p.rejectionReason = reason;
+  DB.saveProjects(projects);
+  DB.addNotification(p.managerId, `❌ Project "${p.title}" was rejected: ${reason}`, 'error');
+  App.toast('Project rejected.', 'error');
+  renderDashboard();
+  App.renderSidebar('dashboard');
+  App.renderTopbar('Dashboard', 'Home / Dashboard');
+}
+</script>
+</body>
+</html>

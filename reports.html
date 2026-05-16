@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Projects — ProManage</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="../css/main.css"/>
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content">
+    <header class="topbar" id="topbar"></header>
+    <main class="page-content" id="pageContent"></main>
+  </div>
+</div>
+
+<!-- Project Modal -->
+<div class="modal-overlay" id="projectModal">
+  <div class="modal" style="width:620px">
+    <div class="modal-header">
+      <h3 id="modalTitle">New Project</h3>
+      <button class="modal-close" onclick="closeModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="editId"/>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Project Title *</label>
+          <input type="text" id="pTitle" placeholder="e.g. Website Redesign"/>
+        </div>
+        <div class="form-group">
+          <label>Priority</label>
+          <select id="pPriority">
+            <option value="low">Low</option>
+            <option value="medium" selected>Medium</option>
+            <option value="high">High</option>
+            <option value="critical">Critical</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Description</label>
+        <textarea id="pDesc" placeholder="Brief description of the project..."></textarea>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Start Date</label>
+          <input type="date" id="pStart"/>
+        </div>
+        <div class="form-group">
+          <label>Due Date</label>
+          <input type="date" id="pDue"/>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Budget ($)</label>
+          <input type="number" id="pBudget" placeholder="e.g. 10000"/>
+        </div>
+        <div class="form-group">
+          <label>Assign Manager</label>
+          <select id="pManager"></select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Team Members</label>
+        <div id="memberCheckboxes" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;max-height:160px;overflow-y:auto;padding:12px;background:#fafafa;border-radius:10px;border:1px solid var(--border)"></div>
+      </div>
+      <div class="form-group">
+        <label>Tags (comma separated)</label>
+        <input type="text" id="pTags" placeholder="e.g. Frontend, Design, API"/>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveProject()">Save Project</button>
+    </div>
+  </div>
+</div>
+
+<!-- Project Detail Modal -->
+<div class="modal-overlay" id="detailModal">
+  <div class="modal" style="width:680px">
+    <div class="modal-header">
+      <h3 id="detailTitle">Project Details</h3>
+      <button class="modal-close" onclick="document.getElementById('detailModal').classList.remove('open')">✕</button>
+    </div>
+    <div class="modal-body" id="detailBody"></div>
+  </div>
+</div>
+
+<script src="../js/db.js"></script>
+<script src="../js/app.js"></script>
+<script>
+const user = App.requireAuth();
+if (user) {
+  App.renderSidebar('projects');
+  App.renderTopbar('Projects', 'Home / Projects');
+  renderProjects();
+}
+
+let filterStatus = 'all', filterPriority = 'all', searchQ = '';
+
+function renderProjects() {
+  const allProjects = DB.getProjects();
+  const users = DB.getUsers();
+
+  let projects = allProjects;
+  if (user.role === 'manager') projects = allProjects.filter(p => p.managerId === user.id);
+  else if (user.role === 'employee') projects = allProjects.filter(p => p.members && p.members.includes(user.id));
+
+  // Apply filters
+  if (filterStatus !== 'all') projects = projects.filter(p => p.status === filterStatus || p.approvalStatus === filterStatus);
+  if (filterPriority !== 'all') projects = projects.filter(p => p.priority === filterPriority);
+  if (searchQ) projects = projects.filter(p => p.title.toLowerCase().includes(searchQ.toLowerCase()));
+
+  const canCreate = user.role === 'admin' || user.role === 'manager';
+
+  document.getElementById('pageContent').innerHTML = `
+    <div class="flex-between mb-16">
+      <div class="page-tabs">
+        ${['all','in-progress','pending','completed','on-hold'].map(s=>`<button class="page-tab ${filterStatus===s?'active':''}" onclick="setFilter('${s}')">${s==='all'?'All Projects':s.charAt(0).toUpperCase()+s.slice(1).replace('-',' ')}</button>`).join('')}
+      </div>
+      ${canCreate ? `<button class="btn btn-primary" onclick="openModal()">+ New Project</button>` : ''}
+    </div>
+
+    <div class="search-filter-bar">
+      <div class="search-input-wrap">
+        <span class="search-icon">🔍</span>
+        <input type="text" placeholder="Search projects..." value="${searchQ}" oninput="searchQ=this.value;renderProjects()"/>
+      </div>
+      <select class="filter-select" onchange="filterPriority=this.value;renderProjects()">
+        <option value="all">All Priorities</option>
+        <option value="low">Low</option><option value="medium">Medium</option>
+        <option value="high">High</option><option value="critical">Critical</option>
+      </select>
+      <span style="font-size:13px;color:var(--text3)">${projects.length} project${projects.length!==1?'s':''}</span>
+    </div>
+
+    ${projects.length === 0 ? `
+      <div class="card"><div class="card-body"><div class="empty-state">
+        <div class="empty-icon">📭</div>
+        <div class="empty-title">No projects found</div>
+        <div class="empty-sub">Try adjusting filters or create a new project</div>
+      </div></div></div>` :
+    `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px">
+      ${projects.map(p => renderProjectCard(p, users)).join('')}
+    </div>`}
+  `;
+}
+
+function renderProjectCard(p, users) {
+  const manager = users.find(u => u.id === p.managerId);
+  const members = (p.members||[]).map(id => users.find(u=>u.id===id)).filter(Boolean);
+  const tasks = DB.getTasks().filter(t => t.projectId === p.id);
+  const doneTasks = tasks.filter(t => t.status === 'done').length;
+  const budgetPct = p.budget ? Math.round((p.spent/p.budget)*100) : 0;
+
+  const approvalBadge = p.approvalStatus === 'pending' ? `<span class="badge badge-yellow">⏳ Pending Approval</span>`
+    : p.approvalStatus === 'rejected' ? `<span class="badge badge-red">❌ Rejected</span>`
+    : '';
+
+  return `
+  <div class="card" style="cursor:pointer;transition:all .2s" onmouseenter="this.style.transform='translateY(-3px)';this.style.boxShadow='0 12px 40px rgba(0,0,0,.1)'" onmouseleave="this.style.transform='';this.style.boxShadow=''">
+    <div class="card-body">
+      <div class="flex-between" style="margin-bottom:10px">
+        ${App.priorityBadge(p.priority)}
+        ${App.statusBadge(p.status)}
+      </div>
+      ${approvalBadge ? `<div style="margin-bottom:8px">${approvalBadge}</div>` : ''}
+      <h3 style="font-family:Syne,sans-serif;font-size:16px;font-weight:700;margin-bottom:6px;cursor:pointer" onclick="showDetail('${p.id}')">${p.title}</h3>
+      <p style="font-size:12px;color:var(--text3);margin-bottom:12px;line-height:1.5">${(p.description||'').slice(0,90)}${p.description&&p.description.length>90?'...':''}</p>
+
+      <div style="margin-bottom:12px">
+        <div class="flex-between" style="margin-bottom:5px">
+          <span style="font-size:12px;color:var(--text3)">Progress</span>
+          <span style="font-size:12px;font-weight:700">${p.progress}%</span>
+        </div>
+        <div class="progress-bar"><div class="progress-fill ${p.progress>66?'':'blue'}" style="width:${p.progress}%"></div></div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
+        <div style="background:#fafafa;padding:8px 10px;border-radius:8px">
+          <div style="font-size:10px;color:var(--text3);font-weight:600;text-transform:uppercase;letter-spacing:.6px">Budget</div>
+          <div style="font-size:13px;font-weight:700;color:var(--text)">$${(p.budget||0).toLocaleString()}</div>
+          <div style="font-size:11px;color:${budgetPct>90?'#ef4444':'var(--text3)'}">$${(p.spent||0).toLocaleString()} spent</div>
+        </div>
+        <div style="background:#fafafa;padding:8px 10px;border-radius:8px">
+          <div style="font-size:10px;color:var(--text3);font-weight:600;text-transform:uppercase;letter-spacing:.6px">Tasks</div>
+          <div style="font-size:13px;font-weight:700;color:var(--text)">${doneTasks}/${tasks.length}</div>
+          <div style="font-size:11px;color:var(--text3)">completed</div>
+        </div>
+      </div>
+
+      <div class="flex-between">
+        <div style="display:flex;align-items:center;gap:6px">
+          <div class="avatar avatar-sm" style="${getAvatarStyle(manager?.name||'?')}">${getInitials(manager?.name||'?')}</div>
+          <span style="font-size:12px;color:var(--text3)">${manager?.name||'—'}</span>
+        </div>
+        <div style="display:flex;gap:-4px">
+          ${members.slice(0,3).map(m=>`<div class="avatar avatar-sm" style="${getAvatarStyle(m.name)};margin-left:-6px;border:2px solid #fff">${getInitials(m.name)}</div>`).join('')}
+          ${members.length>3?`<div class="avatar avatar-sm" style="background:#e0e0e0;color:#666;margin-left:-6px;border:2px solid #fff">+${members.length-3}</div>`:''}
+        </div>
+      </div>
+
+      <div class="divider"></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn btn-sm btn-ghost" onclick="showDetail('${p.id}')">👁 View</button>
+        ${(user.role==='admin'||p.managerId===user.id)?`<button class="btn btn-sm btn-ghost" onclick="openModal('${p.id}')">✏️ Edit</button>`:''}
+        ${user.role==='admin'&&p.approvalStatus==='pending'?`
+          <button class="btn btn-sm btn-success" onclick="approveProject('${p.id}')">✓ Approve</button>
+          <button class="btn btn-sm btn-danger" onclick="rejectProject('${p.id}')">✕ Reject</button>
+        `:''}
+        ${(user.role==='admin')?`<button class="btn btn-sm btn-danger" onclick="deleteProject('${p.id}')">🗑</button>`:''}
+      </div>
+    </div>
+  </div>`;
+}
+
+function setFilter(s) { filterStatus=s; renderProjects(); }
+
+function openModal(id=null) {
+  const users = DB.getUsers();
+  const managers = users.filter(u=>u.role==='manager'||u.role==='admin');
+  const employees = users.filter(u=>u.role==='employee');
+
+  document.getElementById('pManager').innerHTML = managers.map(u=>`<option value="${u.id}">${u.name}</option>`).join('');
+  document.getElementById('memberCheckboxes').innerHTML = employees.map(u=>`
+    <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer;padding:6px 8px;border-radius:8px;background:#fff;border:1px solid var(--border)">
+      <input type="checkbox" value="${u.id}" style="width:auto"/>
+      <div class="avatar avatar-sm" style="${getAvatarStyle(u.name)}">${getInitials(u.name)}</div>
+      ${u.name}
+    </label>`).join('');
+
+  if (id) {
+    const p = DB.getProjectById(id);
+    document.getElementById('modalTitle').textContent = '✏️ Edit Project';
+    document.getElementById('editId').value = id;
+    document.getElementById('pTitle').value = p.title;
+    document.getElementById('pDesc').value = p.description||'';
+    document.getElementById('pPriority').value = p.priority;
+    document.getElementById('pStart').value = p.startDate||'';
+    document.getElementById('pDue').value = p.dueDate||'';
+    document.getElementById('pBudget').value = p.budget||'';
+    document.getElementById('pManager').value = p.managerId;
+    document.getElementById('pTags').value = (p.tags||[]).join(', ');
+    document.querySelectorAll('#memberCheckboxes input').forEach(cb=>{
+      if ((p.members||[]).includes(cb.value)) cb.checked=true;
+    });
+  } else {
+    document.getElementById('modalTitle').textContent = '+ New Project';
+    document.getElementById('editId').value = '';
+    document.getElementById('pTitle').value='';
+    document.getElementById('pDesc').value='';
+    document.getElementById('pBudget').value='';
+    document.getElementById('pTags').value='';
+    // Set default manager to self if manager
+    if (user.role==='manager') document.getElementById('pManager').value=user.id;
+  }
+  document.getElementById('projectModal').classList.add('open');
+}
+
+function closeModal() { document.getElementById('projectModal').classList.remove('open'); }
+
+function saveProject() {
+  const title = document.getElementById('pTitle').value.trim();
+  if (!title) { App.toast('Project title is required','error'); return; }
+  const members = [...document.querySelectorAll('#memberCheckboxes input:checked')].map(cb=>cb.value);
+  const tags = document.getElementById('pTags').value.split(',').map(t=>t.trim()).filter(Boolean);
+  const editId = document.getElementById('editId').value;
+  const projects = DB.getProjects();
+
+  if (editId) {
+    const p = projects.find(x=>x.id===editId);
+    Object.assign(p, {
+      title, description:document.getElementById('pDesc').value,
+      priority:document.getElementById('pPriority').value,
+      startDate:document.getElementById('pStart').value,
+      dueDate:document.getElementById('pDue').value,
+      budget:parseFloat(document.getElementById('pBudget').value)||0,
+      managerId:document.getElementById('pManager').value,
+      members, tags
+    });
+    DB.saveProjects(projects);
+    App.toast('Project updated!','success');
+  } else {
+    const newP = {
+      id:DB.uid(), title, description:document.getElementById('pDesc').value,
+      managerId:document.getElementById('pManager').value,
+      status: user.role==='admin'?'in-progress':'pending',
+      priority:document.getElementById('pPriority').value,
+      progress:0, budget:parseFloat(document.getElementById('pBudget').value)||0, spent:0,
+      startDate:document.getElementById('pStart').value,
+      dueDate:document.getElementById('pDue').value,
+      members, tags, createdAt:new Date().toISOString(),
+      approvalStatus: user.role==='admin'?'approved':'pending',
+      approvedBy: user.role==='admin'?user.id:null,
+      approvedAt: user.role==='admin'?new Date().toISOString():null
+    };
+    projects.push(newP);
+    DB.saveProjects(projects);
+    if (user.role!=='admin') {
+      // Notify admins
+      DB.getUsers().filter(u=>u.role==='admin').forEach(admin=>{
+        DB.addNotification(admin.id, `📋 New project "${title}" submitted for approval by ${user.name}`, 'info');
+      });
+      App.toast('Project submitted for approval!','info');
+    } else {
+      App.toast('Project created!','success');
+    }
+  }
+  closeModal();
+  renderProjects();
+}
+
+function approveProject(id) {
+  const projects = DB.getProjects();
+  const p = projects.find(x=>x.id===id);
+  p.approvalStatus='approved'; p.status='in-progress'; p.approvedBy=user.id; p.approvedAt=new Date().toISOString();
+  DB.saveProjects(projects);
+  DB.addNotification(p.managerId,`✅ Project "${p.title}" approved!`,'success');
+  App.toast('Project approved!','success');
+  renderProjects();
+}
+
+function rejectProject(id) {
+  const reason = prompt('Reason for rejection:') || 'Not approved at this time';
+  const projects = DB.getProjects();
+  const p = projects.find(x=>x.id===id);
+  p.approvalStatus='rejected'; p.status='on-hold'; p.rejectionReason=reason; p.approvedBy=user.id; p.approvedAt=new Date().toISOString();
+  DB.saveProjects(projects);
+  DB.addNotification(p.managerId,`❌ Project "${p.title}" rejected: ${reason}`,'error');
+  App.toast('Project rejected.','error');
+  renderProjects();
+}
+
+function deleteProject(id) {
+  App.confirm('Delete this project? This cannot be undone.', ()=>{
+    const projects = DB.getProjects().filter(p=>p.id!==id);
+    DB.saveProjects(projects);
+    App.toast('Project deleted.','info');
+    renderProjects();
+  });
+}
+
+function showDetail(id) {
+  const p = DB.getProjectById(id);
+  const users = DB.getUsers();
+  const tasks = DB.getTasks().filter(t=>t.projectId===id);
+  const timeLogs = DB.getTimeLogs().filter(tl=>tl.projectId===id);
+  const manager = users.find(u=>u.id===p.managerId);
+  const totalHours = timeLogs.reduce((s,t)=>s+t.hours,0);
+
+  document.getElementById('detailTitle').textContent = p.title;
+  document.getElementById('detailBody').innerHTML = `
+    <div class="grid-2" style="margin-bottom:16px">
+      <div>
+        <div style="font-size:12px;color:var(--text3);margin-bottom:4px">Status</div>
+        ${App.statusBadge(p.status)} ${p.approvalStatus!=='approved'?App.statusBadge(p.approvalStatus):''}
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--text3);margin-bottom:4px">Priority</div>
+        ${App.priorityBadge(p.priority)}
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--text3);margin-bottom:4px">Manager</div>
+        <div style="font-size:13px;font-weight:600">${manager?.name||'—'}</div>
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--text3);margin-bottom:4px">Timeline</div>
+        <div style="font-size:13px">${App.formatDate(p.startDate)} → ${App.formatDate(p.dueDate)}</div>
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--text3);margin-bottom:4px">Budget</div>
+        <div style="font-size:13px;font-weight:600">$${(p.budget||0).toLocaleString()} <span style="color:var(--text3);font-weight:400">(spent: $${(p.spent||0).toLocaleString()})</span></div>
+      </div>
+      <div>
+        <div style="font-size:12px;color:var(--text3);margin-bottom:4px">Hours Logged</div>
+        <div style="font-size:13px;font-weight:600">${totalHours}h total</div>
+      </div>
+    </div>
+    ${p.description?`<div style="font-size:13px;color:var(--text2);line-height:1.6;margin-bottom:16px;padding:12px;background:#fafafa;border-radius:10px">${p.description}</div>`:''}
+    ${p.rejectionReason?`<div style="background:#fee2e2;color:#dc2626;padding:12px;border-radius:10px;font-size:13px;margin-bottom:16px">❌ Rejection reason: ${p.rejectionReason}</div>`:''}
+
+    <div class="divider"></div>
+    <h4 style="font-family:Syne,sans-serif;font-size:14px;font-weight:700;margin-bottom:12px">Tasks (${tasks.length})</h4>
+    ${tasks.length===0?'<div style="font-size:13px;color:var(--text3)">No tasks yet</div>':
+      tasks.map(t=>{
+        const assignee=users.find(u=>u.id===t.assigneeId);
+        const tHours=timeLogs.filter(tl=>tl.taskId===t.id).reduce((s,x)=>s+x.hours,0);
+        return `<div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border)">
+          <div style="display:flex;align-items:center;gap:10px">
+            ${App.statusBadge(t.status)}
+            <div>
+              <div style="font-size:13px;font-weight:500">${t.title}</div>
+              <div style="font-size:11px;color:var(--text3)">${assignee?.name||'Unassigned'} · Est: ${t.estimatedHours}h · Logged: ${tHours}h</div>
+            </div>
+          </div>
+          ${App.priorityBadge(t.priority)}
+        </div>`;}).join('')}
+
+    <div class="divider"></div>
+    <h4 style="font-family:Syne,sans-serif;font-size:14px;font-weight:700;margin-bottom:12px">Time Log Summary</h4>
+    ${timeLogs.length===0?'<div style="font-size:13px;color:var(--text3)">No time logged</div>':
+      Object.entries(timeLogs.reduce((acc,tl)=>{ const u=users.find(x=>x.id===tl.userId); const n=u?.name||'Unknown'; acc[n]=(acc[n]||0)+tl.hours; return acc; },{})).map(([name,hours])=>`
+        <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid #f5f5f5">
+          <span style="font-size:13px">${name}</span>
+          <span style="font-family:Syne,sans-serif;font-weight:700;font-size:13px">${hours}h</span>
+        </div>`).join('')}
+  `;
+  document.getElementById('detailModal').classList.add('open');
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+  <title>Employees — ProManage</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+  <link rel="stylesheet" href="../css/main.css"/>
+</head>
+<body>
+<div class="app-layout">
+  <aside class="sidebar" id="sidebar"></aside>
+  <div class="main-content">
+    <header class="topbar" id="topbar"></header>
+    <main class="page-content" id="pageContent"></main>
+  </div>
+</div>
+
+<!-- Employee Modal -->
+<div class="modal-overlay" id="empModal">
+  <div class="modal" style="width:580px">
+    <div class="modal-header">
+      <h3 id="empModalTitle">Add Employee</h3>
+      <button class="modal-close" onclick="closeEmpModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <input type="hidden" id="editEmpId"/>
+      <div class="form-row">
+        <div class="form-group"><label>Full Name *</label><input type="text" id="eName" placeholder="John Doe"/></div>
+        <div class="form-group"><label>Email *</label><input type="email" id="eEmail" placeholder="john@company.com"/></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Role *</label>
+          <select id="eRole">
+            <option value="employee">Employee</option>
+            <option value="manager">Manager</option>
+            <option value="admin">Admin</option>
+          </select>
+        </div>
+        <div class="form-group"><label>Department</label><input type="text" id="eDept" placeholder="Engineering"/></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label>Phone</label><input type="text" id="ePhone" placeholder="+1 555-0100"/></div>
+        <div class="form-group"><label>Join Date</label><input type="date" id="eJoinDate"/></div>
+      </div>
+      <div class="form-group"><label>Skills (comma separated)</label><input type="text" id="eSkills" placeholder="React, Node.js, Figma"/></div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Password *</label>
+          <input type="password" id="ePassword" placeholder="Min 6 characters"/>
+        </div>
+        <div class="form-group">
+          <label>Status</label>
+          <select id="eStatus">
+            <option value="active">Active</option>
+            <option value="inactive">Inactive</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="closeEmpModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveEmployee()">Save Employee</button>
+    </div>
+  </div>
+</div>
+
+<!-- Detail Modal -->
+<div class="modal-overlay" id="empDetailModal">
+  <div class="modal" style="width:640px">
+    <div class="modal-header">
+      <h3>Employee Details</h3>
+      <button class="modal-close" onclick="document.getElementById('empDetailModal').classList.remove('open')">✕</button>
+    </div>
+    <div class="modal-body" id="empDetailBody"></div>
+  </div>
+</div>
+
+<script src="../js/db.js"></script>
+<script src="../js/app.js"></script>
+<script>
+const user = App.requireAuth();
+if (user) {
+  App.renderSidebar('employees');
+  const title = user.role==='manager'?'My Team':'Employees';
+  App.renderTopbar(title, `Home / ${title}`);
+  renderEmployees();
+}
+
+let filterRole='all', filterStatus='all', searchQ='';
+
+function renderEmployees() {
+  const users = DB.getUsers();
+  let employees = users;
+  if (user.role === 'manager') {
+    // Show employees assigned to their projects
+    const myProjects = DB.getProjects().filter(p=>p.managerId===user.id);
+    const memberIds = [...new Set(myProjects.flatMap(p=>p.members||[]))];
+    employees = users.filter(u=>memberIds.includes(u.id)||u.id===user.id);
+  } else {
+    employees = users.filter(u=>u.id!==user.id||user.role==='admin');
+  }
+
+  if (filterRole!=='all') employees=employees.filter(u=>u.role===filterRole);
+  if (filterStatus!=='all') employees=employees.filter(u=>u.status===filterStatus);
+  if (searchQ) employees=employees.filter(u=>u.name.toLowerCase().includes(searchQ.toLowerCase())||u.email.toLowerCase().includes(searchQ.toLowerCase()));
+
+  const canManage = user.role === 'admin';
+
+  document.getElementById('pageContent').innerHTML = `
+    <div class="flex-between mb-16">
+      <div style="display:flex;align-items:center;gap:10px">
+        <div class="page-tabs">
+          ${['all','employee','manager','admin'].map(r=>`<button class="page-tab ${filterRole===r?'active':''}" onclick="filterRole='${r}';renderEmployees()">${r==='all'?'All':r.charAt(0).toUpperCase()+r.slice(1)+'s'}</button>`).join('')}
+        </div>
+      </div>
+      ${canManage?`<button class="btn btn-primary" onclick="openEmpModal()">+ Add Employee</button>`:''}
+    </div>
+
+    <div class="search-filter-bar">
+      <div class="search-input-wrap">
+        <span class="search-icon">🔍</span>
+        <input type="text" placeholder="Search by name or email..." value="${searchQ}" oninput="searchQ=this.value;renderEmployees()"/>
+      </div>
+      <select class="filter-select" onchange="filterStatus=this.value;renderEmployees()">
+        <option value="all">All Status</option>
+        <option value="active">Active</option>
+        <option value="inactive">Inactive</option>
+      </select>
+      <span style="font-size:13px;color:var(--text3)">${employees.length} member${employees.length!==1?'s':''}</span>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:16px">
+      ${employees.length===0?`<div class="card" style="grid-column:1/-1"><div class="card-body"><div class="empty-state">
+        <div class="empty-icon">👥</div><div class="empty-title">No employees found</div>
+      </div></div></div>`:employees.map(u=>renderEmpCard(u)).join('')}
+    </div>
+  `;
+}
+
+function renderEmpCard(emp) {
+  const tasks = DB.getTasks().filter(t=>t.assigneeId===emp.id);
+  const timeLogs = DB.getTimeLogs().filter(tl=>tl.userId===emp.id);
+  const totalHours = timeLogs.reduce((s,t)=>s+t.hours,0);
+  const activeTasks = tasks.filter(t=>t.status!=='done').length;
+  const doneTasks = tasks.filter(t=>t.status==='done').length;
+  const roleColors = {admin:'#8b5cf6',manager:'#3b82f6',employee:'#4ade80'};
+  const roleIcons = {admin:'👑',manager:'📋',employee:'👤'};
+
+  return `
+  <div class="card" style="transition:all .2s" onmouseenter="this.style.transform='translateY(-3px)';this.style.boxShadow='0 12px 40px rgba(0,0,0,.1)'" onmouseleave="this.style.transform='';this.style.boxShadow=''">
+    <div class="card-body">
+      <div style="display:flex;align-items:flex-start;gap:14px;margin-bottom:14px">
+        <div class="avatar avatar-lg" style="${getAvatarStyle(emp.name)}">${getInitials(emp.name)}</div>
+        <div style="flex:1">
+          <div style="font-family:Syne,sans-serif;font-size:15px;font-weight:700;color:var(--text)">${emp.name}</div>
+          <div style="font-size:12px;color:var(--text3);margin-top:2px">${emp.email}</div>
+          <div style="display:flex;align-items:center;gap:6px;margin-top:6px">
+            <span style="font-size:11px;padding:3px 8px;border-radius:20px;background:${roleColors[emp.role]}22;color:${roleColors[emp.role]};font-weight:600">${roleIcons[emp.role]} ${emp.role}</span>
+            ${App.statusBadge(emp.status)}
+          </div>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px">
+        <div style="text-align:center;padding:8px;background:#fafafa;border-radius:8px">
+          <div style="font-family:Syne,sans-serif;font-size:18px;font-weight:800;color:var(--text)">${activeTasks}</div>
+          <div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">Active</div>
+        </div>
+        <div style="text-align:center;padding:8px;background:#fafafa;border-radius:8px">
+          <div style="font-family:Syne,sans-serif;font-size:18px;font-weight:800;color:#4ade80">${doneTasks}</div>
+          <div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">Done</div>
+        </div>
+        <div style="text-align:center;padding:8px;background:#fafafa;border-radius:8px">
+          <div style="font-family:Syne,sans-serif;font-size:18px;font-weight:800;color:#3b82f6">${totalHours}</div>
+          <div style="font-size:10px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">Hours</div>
+        </div>
+      </div>
+
+      <div style="margin-bottom:12px">
+        <div style="font-size:11px;color:var(--text3);margin-bottom:5px">Department: <span style="color:var(--text);font-weight:500">${emp.department||'—'}</span></div>
+        <div style="font-size:11px;color:var(--text3);margin-bottom:5px">Joined: <span style="color:var(--text)">${App.formatDate(emp.joinDate)}</span></div>
+        ${emp.phone?`<div style="font-size:11px;color:var(--text3)">Phone: <span style="color:var(--text)">${emp.phone}</span></div>`:''}
+      </div>
+
+      ${(emp.skills||[]).length>0?`
+        <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:12px">
+          ${emp.skills.slice(0,4).map(s=>`<span style="font-size:10px;padding:3px 8px;border-radius:20px;background:#f0f0f0;color:#666;font-weight:500">${s}</span>`).join('')}
+          ${emp.skills.length>4?`<span style="font-size:10px;padding:3px 8px;border-radius:20px;background:#f0f0f0;color:#666">+${emp.skills.length-4}</span>`:''}
+        </div>`:''}
+
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-sm btn-ghost" onclick="showEmpDetail('${emp.id}')">👁 View</button>
+        ${user.role==='admin'?`
+          <button class="btn btn-sm btn-ghost" onclick="openEmpModal('${emp.id}')">✏️ Edit</button>
+          <button class="btn btn-sm ${emp.status==='active'?'btn-danger':'btn-success'}" onclick="toggleStatus('${emp.id}')">
+            ${emp.status==='active'?'🚫 Deactivate':'✅ Activate'}
+          </button>`:''}
+      </div>
+    </div>
+  </div>`;
+}
+
+function openEmpModal(id=null) {
+  if (id) {
+    const emp = DB.getUserById(id);
+    document.getElementById('empModalTitle').textContent = 'Edit Employee';
+    document.getElementById('editEmpId').value = id;
+    document.getElementById('eName').value = emp.name;
+    document.getElementById('eEmail').value = emp.email;
+    document.getElementById('eRole').value = emp.role;
+    document.getElementById('eDept').value = emp.department||'';
+    document.getElementById('ePhone').value = emp.phone||'';
+    document.getElementById('eJoinDate').value = emp.joinDate||'';
+    document.getElementById('eSkills').value = (emp.skills||[]).join(', ');
+    document.getElementById('ePassword').value = emp.password;
+    document.getElementById('eStatus').value = emp.status;
+  } else {
+    document.getElementById('empModalTitle').textContent = 'Add Employee';
+    document.getElementById('editEmpId').value = '';
+    ['eName','eEmail','eDept','ePhone','eSkills'].forEach(id=>document.getElementById(id).value='');
+    document.getElementById('ePassword').value='';
+    document.getElementById('eRole').value='employee';
+    document.getElementById('eStatus').value='active';
+    document.getElementById('eJoinDate').value=new Date().toISOString().split('T')[0];
+  }
+  document.getElementById('empModal').classList.add('open');
+}
+
+function closeEmpModal() { document.getElementById('empModal').classList.remove('open'); }
+
+function saveEmployee() {
+  const name=document.getElementById('eName').value.trim();
+  const email=document.getElementById('eEmail').value.trim();
+  const pass=document.getElementById('ePassword').value;
+  if (!name||!email) { App.toast('Name and email required','error'); return; }
+  const users=DB.getUsers();
+  const editId=document.getElementById('editEmpId').value;
+  if (editId) {
+    const u=users.find(x=>x.id===editId);
+    Object.assign(u,{
+      name, email,
+      role:document.getElementById('eRole').value,
+      department:document.getElementById('eDept').value,
+      phone:document.getElementById('ePhone').value,
+      joinDate:document.getElementById('eJoinDate').value,
+      skills:document.getElementById('eSkills').value.split(',').map(s=>s.trim()).filter(Boolean),
+      password:pass||u.password,
+      status:document.getElementById('eStatus').value,
+      avatar:name.split(' ').map(n=>n[0]).join('')
+    });
+    App.toast('Employee updated!','success');
+  } else {
+    if (users.find(u=>u.email===email)) { App.toast('Email already exists','error'); return; }
+    if (!pass||pass.length<6) { App.toast('Password must be at least 6 characters','error'); return; }
+    users.push({
+      id:DB.uid(), name, email, password:pass,
+      role:document.getElementById('eRole').value,
+      department:document.getElementById('eDept').value,
+      phone:document.getElementById('ePhone').value,
+      joinDate:document.getElementById('eJoinDate').value,
+      skills:document.getElementById('eSkills').value.split(',').map(s=>s.trim()).filter(Boolean),
+      status:'active', avatar:name.split(' ').map(n=>n[0]).join(''),
+      lastLogin:null
+    });
+    App.toast('Employee added!','success');
+  }
+  DB.saveUsers(users);
+  closeEmpModal();
+  renderEmployees();
+}
+
+function toggleStatus(id) {
+  const users=DB.getUsers();
+  const u=users.find(x=>x.id===id);
+  u.status=u.status==='active'?'inactive':'active';
+  DB.saveUsers(users);
+  App.toast(`Employee ${u.status==='active'?'activated':'deactivated'}`,u.status==='active'?'success':'info');
+  renderEmployees();
+}
+
+function showEmpDetail(id) {
+  const emp=DB.getUserById(id);
+  const tasks=DB.getTasks().filter(t=>t.assigneeId===id);
+  const timeLogs=DB.getTimeLogs().filter(tl=>tl.userId===id);
+  const projects=DB.getProjects().filter(p=>(p.members||[]).includes(id));
+
+  // Group time logs by project
+  const byProject={};
+  timeLogs.forEach(tl=>{
+    const p=DB.getProjectById(tl.projectId);
+    const n=p?.title||'Unknown';
+    byProject[n]=(byProject[n]||0)+tl.hours;
+  });
+
+  document.getElementById('empDetailBody').innerHTML = `
+    <div style="display:flex;align-items:flex-start;gap:20px;margin-bottom:24px">
+      <div class="avatar avatar-xl" style="${getAvatarStyle(emp.name)}">${getInitials(emp.name)}</div>
+      <div>
+        <h2 style="font-family:Syne,sans-serif;font-size:20px;font-weight:800">${emp.name}</h2>
+        <div style="font-size:13px;color:var(--text3);margin-top:2px">${emp.email} · ${emp.phone||'No phone'}</div>
+        <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
+          ${App.statusBadge(emp.status)}
+          <span class="badge badge-purple">${emp.role}</span>
+          <span class="badge badge-gray">${emp.department||'No dept'}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid-3" style="margin-bottom:20px">
+      <div style="background:#f0fdf4;padding:16px;border-radius:12px;text-align:center">
+        <div style="font-family:Syne,sans-serif;font-size:28px;font-weight:800;color:#16a34a">${timeLogs.reduce((s,t)=>s+t.hours,0)}</div>
+        <div style="font-size:12px;color:#16a34a;font-weight:600">Total Hours</div>
+      </div>
+      <div style="background:#eff6ff;padding:16px;border-radius:12px;text-align:center">
+        <div style="font-family:Syne,sans-serif;font-size:28px;font-weight:800;color:#1d4ed8">${tasks.filter(t=>t.status==='done').length}</div>
+        <div style="font-size:12px;color:#1d4ed8;font-weight:600">Tasks Done</div>
+      </div>
+      <div style="background:#fdf4ff;padding:16px;border-radius:12px;text-align:center">
+        <div style="font-family:Syne,sans-serif;font-size:28px;font-weight:800;color:#7c3aed">${projects.length}</div>
+        <div style="font-size:12px;color:#7c3aed;font-weight:600">Projects</div>
+      </div>
+    </div>
+
+    <h4 style="font-family:Syne,sans-serif;font-size:14px;font-weight:700;margin-bottom:12px">⏱️ Time by Project</h4>
+    ${Object.keys(byProject).length===0?'<div style="font-size:13px;color:var(--text3);margin-bottom:16px">No time logged yet</div>':
+      Object.entries(byProject).map(([name,hours])=>`
+        <div style="display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--border)">
+          <span style="font-size:13px">📁 ${name}</span>
+          <span style="font-family:Syne,sans-serif;font-weight:700">${hours}h</span>
+        </div>`).join('')}
+
+    <h4 style="font-family:Syne,sans-serif;font-size:14px;font-weight:700;margin:16px 0 12px">📋 Recent Tasks</h4>
+    ${tasks.slice(0,5).map(t=>`
+      <div style="display:flex;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--border)">
+        <span style="font-size:13px">${t.title}</span>
+        <div style="display:flex;gap:8px;align-items:center">
+          ${App.priorityBadge(t.priority)}
+          ${App.statusBadge(t.status)}
+        </div>
+      </div>`).join('') || '<div style="font-size:13px;color:var(--text3)">No tasks assigned</div>'}
+
+    ${(emp.skills||[]).length>0?`
+      <h4 style="font-family:Syne,sans-serif;font-size:14px;font-weight:700;margin:16px 0 10px">🎯 Skills</h4>
+      <div style="display:flex;flex-wrap:wrap;gap:6px">
+        ${emp.skills.map(s=>`<span style="font-size:12px;padding:5px 12px;border-radius:20px;background:#f0f0f0;color:#555;font-weight:500">${s}</span>`).join('')}
+      </div>`:''}
+  `;
+  document.getElementById('empDetailModal').classList.add('open');
+}
+</script>
+</body>
+</html>
